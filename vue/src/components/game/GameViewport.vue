@@ -158,7 +158,7 @@ import BuildPanel from "./BuildPanel.vue";
 import StatsPanel from "./StatsPanel.vue";
 import HealthBar from "./HealthBar.vue";
 import { useGameLoop } from "@/composables/useGameLoop";
-import { Z_INDEX, HEALTH_BAR } from "@/config/game";
+import { Z_INDEX, HEALTH_BAR, GRID_STEP } from "@/config/game";
 import { SCENARIOS } from "@/config/scenarios";
 
 const store = useStore();
@@ -305,6 +305,28 @@ const buildings = computed(() => store.state.map.buildings);
 // Игровое время кадра — зависимость для автоскрытия хпбара после урона
 const gameFrame = computed(() => store.state.game.frame);
 
+const activeFog = computed(() => {
+  const groupId = String(store.state.game.buildGroup ?? "group1");
+
+  return (
+    store.state.map.fog?.[groupId] ?? {
+      visible: {},
+    }
+  );
+});
+
+const isPositionVisible = (position) => {
+  if (!position) return false;
+
+  const x = Math.round(position.x / GRID_STEP);
+  const y = Math.round(position.y / GRID_STEP);
+
+  return Boolean(activeFog.value.visible[`${x}:${y}`]);
+};
+
+const isOwnObject = (object) =>
+  String(object.group) === String(store.state.game.buildGroup ?? "group1");
+
 // Хпбар виден, если объект в фокусе (выделен) или недавно получал урон
 const isBarVisible = (object, isFocused) => {
   if (isFocused) return true;
@@ -317,12 +339,22 @@ const isBarVisible = (object, isFocused) => {
 
 const focusedUnits = computed(() => {
   const ids = store.state.game.selectedUnitIds;
-  return units.value.filter((u) => isBarVisible(u, ids.includes(u.id)));
+
+  return units.value.filter(
+    (unit) =>
+      (isOwnObject(unit) || isPositionVisible(unit.position)) &&
+      isBarVisible(unit, ids.includes(unit.id)),
+  );
 });
 
 const focusedBuildings = computed(() => {
   const id = store.state.game.selectedBuildingId;
-  return buildings.value.filter((b) => isBarVisible(b, b.id === id));
+
+  return buildings.value.filter(
+    (building) =>
+      (isOwnObject(building) || isPositionVisible(building.position)) &&
+      isBarVisible(building, building.id === id),
+  );
 });
 
 const selectionRect = computed(() => store.getters["game/getSelectionRect"]);

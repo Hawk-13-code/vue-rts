@@ -74,6 +74,7 @@ const unit = (
 ) => ({
   id: nextUnitId++,
   position: { x: tileX * GRID_STEP, y: tileY * GRID_STEP },
+  direction: "s",
   target: null,
   path: [],
   pathIndex: 0,
@@ -368,7 +369,9 @@ const separateUnits = (units, buildings) => {
 
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
-          const bucket = buckets.get(keyOf(column + dx, row + dy, a.movementType));
+          const bucket = buckets.get(
+            keyOf(column + dx, row + dy, a.movementType),
+          );
           if (!bucket) continue;
 
           bucket.forEach((b) => {
@@ -441,7 +444,8 @@ const gatherPhaseOf = (state, u) => {
 // рабочий ждёт на месте, пока место не освободится
 const findGatherDepot = (state, u) => {
   const depots = state.buildings.filter(
-    (b) => b.storage && b.group === u.group && storedTotal(b) < (b.capacity ?? 0),
+    (b) =>
+      b.storage && b.group === u.group && storedTotal(b) < (b.capacity ?? 0),
   );
 
   if (depots.length === 0) return null;
@@ -552,8 +556,7 @@ const findSpawnPosition = (building, buildings, units) => {
     const y = building.position.y + dy;
 
     // Не выходим за границы карты.
-    if (Math.abs(x) > LIMIT || Math.abs(y) > LIMIT) continue;
-
+    if (Math.abs(x) > worldLimit() || Math.abs(y) > worldLimit()) continue;
     // Не создаём юнита внутри здания.
     if (collidesWithBuildings(x, y, UNIT_RADIUS, buildings)) continue;
 
@@ -571,6 +574,177 @@ const findSpawnPosition = (building, buildings, units) => {
   }
 
   return null;
+};
+
+const getDirection = (dx, dy) => {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const normalized = (angle + 360) % 360;
+
+  const directions = ["e", "se", "s", "sw", "w", "nw", "n", "ne"];
+
+  return directions[Math.round(normalized / 45) % 8];
+};
+
+const UNIT_VISION = 5;
+const GATHERER_VISION = 4;
+const BUILDING_VISION = 6;
+
+const getObjectGroupId = (object) => object.group;
+
+const isGatherer = (unit) => Boolean(unit.gatherer);
+
+const addVision = (visible, position, radiusCells, mapSize) => {
+  if (!position) return;
+
+  const centerX = Math.round(position.x / GRID_STEP);
+  const centerY = Math.round(position.y / GRID_STEP);
+  const radiusSquared = radiusCells * radiusCells;
+  const halfMap = mapSize / 2;
+
+  for (let dy = -radiusCells; dy <= radiusCells; dy++) {
+    for (let dx = -radiusCells; dx <= radiusCells; dx++) {
+      if (dx * dx + dy * dy > radiusSquared) continue;
+
+      const cellX = centerX + dx;
+      const cellY = centerY + dy;
+
+      const worldX = cellX * GRID_STEP;
+      const worldY = cellY * GRID_STEP;
+
+      // Не добавляем клетки, которые полностью лежат за пределами карты.
+      if (
+        worldX + GRID_STEP / 2 <= -halfMap ||
+        worldX - GRID_STEP / 2 >= halfMap ||
+        worldY + GRID_STEP / 2 <= -halfMap ||
+        worldY - GRID_STEP / 2 >= halfMap
+      ) {
+        continue;
+      }
+
+      visible[`${cellX}:${cellY}`] = true;
+    }
+  }
+};
+
+const calculateFog = (state) => {
+  const mapSize = getMapSize();
+  const fog = {};
+
+  for (const group of state.groups) {
+    const groupId = String(group.id);
+    const visible = {};
+
+    // Рассчитываем текущую видимость от всех своих юнитов.
+    for (const unit of state.units) {
+      if (String(getObjectGroupId(unit)) !== groupId) continue;
+
+      addVision(
+        visible,
+        unit.position,
+        isGatherer(unit) ? GATHERER_VISION : UNIT_VISION,
+        mapSize,
+      );
+    }
+
+    // Собственные здания тоже дают обзор.
+    for (const building of state.buildings) {
+      if (String(getObjectGroupId(building)) !== groupId) continue;
+
+      addVision(visible, building.position, BUILDING_VISION, mapSize);
+    }
+
+    const previousFog = state.fog?.[groupId] ?? {};
+
+    const discoveredBuildings = {
+      ...(previousFog.discoveredBuildings ?? {}),
+    };
+
+    const discoveredResources = {
+      ...(previousFog.discoveredResources ?? {}),
+    };
+
+    // Проверяем, какие ранее обнаруженные здания снова попали в обзор.
+    // Если здания больше нет, удаляем его из памяти.
+    for (const [id, remembered] of Object.entries(discoveredBuildings)) {
+      if (!isPositionVisible(visible, remembered.position)) continue;
+
+      const current = state.buildings.find(
+        (building) => String(building.id) === id,
+      );
+
+      if (!current) {
+        delete discoveredBuildings[id];
+      } else {
+        discoveredBuildings[id] = {
+          ...current,
+          position: { ...current.position },
+          stock: current.stock ? { ...current.stock } : undefined,
+        };
+      }
+    }
+
+    // То же самое для ресурсов.
+    for (const [id, remembered] of Object.entries(discoveredResources)) {
+      if (!isPositionVisible(visible, remembered.position)) continue;
+
+      const current = state.resources.find(
+        (resource) => String(resource.id) === id,
+      );
+
+      if (!current) {
+        delete discoveredResources[id];
+      } else {
+        discoveredResources[id] = {
+          ...current,
+          position: { ...current.position },
+        };
+      }
+    }
+
+    // Запоминаем здания, которые сейчас видны.
+    for (const building of state.buildings) {
+      if (!isPositionVisible(visible, building.position)) continue;
+
+      discoveredBuildings[String(building.id)] = {
+        ...building,
+        position: { ...building.position },
+        stock: building.stock ? { ...building.stock } : undefined,
+      };
+    }
+
+    // Запоминаем обнаруженные ресурсы.
+    for (const resource of state.resources) {
+      if (!isPositionVisible(visible, resource.position)) continue;
+
+      discoveredResources[String(resource.id)] = {
+        ...resource,
+        position: { ...resource.position },
+      };
+    }
+
+    const previousExplored = previousFog.explored ?? {};
+
+    fog[groupId] = {
+      visible,
+      explored: {
+        ...previousExplored,
+        ...visible,
+      },
+      discoveredBuildings,
+      discoveredResources,
+    };
+  }
+
+  return fog;
+};
+
+const isPositionVisible = (visible, position) => {
+  if (!position) return false;
+
+  const x = Math.round(position.x / GRID_STEP);
+  const y = Math.round(position.y / GRID_STEP);
+
+  return Boolean(visible?.[`${x}:${y}`]);
 };
 
 export default {
@@ -603,6 +777,7 @@ export default {
     groups: GROUP_LIST.map((group) => ({ ...group, resources: {} })),
     // Фракции, у которых на старте были объекты: по ним считается победа
     activeGroups: [],
+    fog: {},
   }),
 
   getters: {
@@ -700,9 +875,7 @@ export default {
         carryAmount: gathererOnly
           ? units.reduce((sum, u) => sum + (u.carryAmount ?? 0), 0)
           : 0,
-        working: gathererOnly
-          ? units.filter((u) => u.gatherTarget).length
-          : 0,
+        working: gathererOnly ? units.filter((u) => u.gatherTarget).length : 0,
       };
     },
 
@@ -813,34 +986,32 @@ export default {
       });
     },
 
-    getGhost: (state, getters, rootState) => (
-      world,
-      type,
-      group = rootState.game.buildGroup,
-    ) => {
-      if (!world || !type) return null;
+    getGhost:
+      (state, getters, rootState) =>
+      (world, type, group = rootState.game.buildGroup) => {
+        if (!world || !type) return null;
 
-      const c = snapToGrid(world, type);
-      const { width, height } = getBuildingDimensions(type);
+        const c = snapToGrid(world, type);
+        const { width, height } = getBuildingDimensions(type);
 
-      const cost = buildCostOf(state, group, type);
-      const stock = groupStockTotals(state.buildings, group);
-      const missing = missingResources(stock, cost);
-      const affordable = Object.keys(missing).length === 0;
-      const placeable = getters.canPlace(world, type);
+        const cost = buildCostOf(state, group, type);
+        const stock = groupStockTotals(state.buildings, group);
+        const missing = missingResources(stock, cost);
+        const affordable = Object.keys(missing).length === 0;
+        const placeable = getters.canPlace(world, type);
 
-      return {
-        ...c,
-        width,
-        height,
-        // Призрак краснеет и от занятого места, и от нехватки ресурсов
-        valid: placeable && affordable,
-        placeable,
-        affordable,
-        missing,
-        missingLabel: costLabel(missing),
-      };
-    },
+        return {
+          ...c,
+          width,
+          height,
+          // Призрак краснеет и от занятого места, и от нехватки ресурсов
+          valid: placeable && affordable,
+          placeable,
+          affordable,
+          missing,
+          missingLabel: costLabel(missing),
+        };
+      },
 
     // Пул ресурсов группы: сумма запаса всех её складов
     getGroupStock: (state) => (group) =>
@@ -1072,7 +1243,10 @@ export default {
         if (!storage) return;
 
         Object.entries(take).forEach(([kind, amount]) => {
-          storage.stock[kind] = Math.max(0, (storage.stock[kind] ?? 0) - amount);
+          storage.stock[kind] = Math.max(
+            0,
+            (storage.stock[kind] ?? 0) - amount,
+          );
         });
       });
     },
@@ -1177,10 +1351,22 @@ export default {
 
     SET_POSITION: (state, { id, x, y }) => {
       const u = state.units.find((u) => u.id === id);
-      if (u) {
-        u.position.x = clamp(x);
-        u.position.y = clamp(y);
+      if (!u) return;
+
+      const nextX = clamp(x);
+      const nextY = clamp(y);
+
+      const dx = nextX - u.position.x;
+      const dy = nextY - u.position.y;
+
+      // Если юнит действительно переместился, обновляем направление.
+      // При остановке сохраняем последнее направление.
+      if (Math.hypot(dx, dy) > 0.001) {
+        u.direction = getDirection(dx, dy);
       }
+
+      u.position.x = nextX;
+      u.position.y = nextY;
     },
 
     SET_SCREEN: (state, { id, screen }) => {
@@ -1281,6 +1467,11 @@ export default {
       state.units = [];
       state.buildings = [];
       state.resources = [];
+      state.fog = {};
+    },
+
+    SET_FOG(state, fog) {
+      state.fog = fog;
     },
   },
 
@@ -1300,7 +1491,9 @@ export default {
         });
       });
     },
-
+    updateFog: ({ state, commit }) => {
+      commit("SET_FOG", calculateFog(state));
+    },
     loadScenario: ({ state, commit, dispatch }, rawScenario) => {
       if (!rawScenario) return;
 
@@ -1316,6 +1509,10 @@ export default {
         },
         { root: true },
       );
+
+      commit("game/SET_VICTORY_CONDITION", scenario.victoryCondition, {
+        root: true,
+      });
 
       // Размер карты и местность задаются до создания объектов:
       // от них зависят границы мира, сетка поиска пути и места спавна
@@ -1388,7 +1585,7 @@ export default {
           ...state.buildings.map((item) => item.group),
         ]),
       ]);
-
+      dispatch("updateFog");
       dispatch("checkGameResult");
     },
 
@@ -1768,12 +1965,13 @@ export default {
 
       // Юниты не должны слипаться в одну точку — расталкиваем пересекающиеся пары
       separateUnits(state.units, collectObstacles(state));
+      dispatch("updateFog");
     },
 
     // Спавн юнита в казарме: тип выбирается в панели, оплата - из пула группы.
     // Порядок важен: место и ресурсы проверяются до списания,
     // поэтому неудачный спавн ничего не стоит
-    spawnUnit: ({ state, commit }, payload) => {
+    spawnUnit: ({ state, commit, dispatch }, payload) => {
       // Совместимость с прежним вызовом spawnUnit(buildingId)
       const { buildingId, unitType = UNIT_TYPES.SWORDSMAN.type } =
         typeof payload === "string" ? { buildingId: payload } : (payload ?? {});
@@ -1812,6 +2010,7 @@ export default {
         group: building.group,
         unitType: definition,
       });
+      dispatch("updateFog");
     },
 
     // Ручной приказ рабочим: отвезти на склад даже неполный груз.
@@ -1856,6 +2055,8 @@ export default {
       commit("SELF_DESTRUCT", existingIds);
       commit("REMOVE_DESTROYED");
 
+      dispatch("updateFog");
+
       // Сбрасываем выделение после удаления юнитов
       commit("game/SET_SELECTED", [], { root: true });
 
@@ -1864,19 +2065,65 @@ export default {
 
     checkGameResult: ({ state, rootState, commit }) => {
       if (rootState.game.isGameOver) return;
-      // В редакторе карты пустая карта не считается концом игры
       if (rootState.game.mode === "editor") return;
 
-      // Карта, где изначально была одна фракция, не заканчивается сразу
-      if (state.activeGroups.length <= 1) return;
+      const condition = rootState.game.victoryCondition ?? {
+        type: "annihilation",
+        targetGold: 1000,
+      };
 
-      const aliveGroups = new Set([
-        ...state.units.map((unit) => unit.group),
-        ...state.buildings.map((building) => building.group),
-      ]);
+      // Экономический режим допускает победу даже при одной фракции.
+      // В остальных режимах одна фракция на карте не означает победу.
+      if (condition.type !== "economy" && state.activeGroups.length <= 1) {
+        return;
+      }
 
-      // Считаем только фракции, которые были на карте на старте
-      const alive = state.activeGroups.filter((group) => aliveGroups.has(group));
+      // Победа по накоплению золота.
+      if (condition.type === "economy") {
+        const goldKind = RESOURCE_KINDS.find(
+          (kind) =>
+            kind.id === "gold" ||
+            String(kind.label ?? "").toLowerCase() === "золото",
+        );
+
+        if (!goldKind || state.activeGroups.length === 0) return;
+
+        const targetGold = Math.max(1, Number(condition.targetGold) || 1000);
+
+        const winners = state.activeGroups.filter((group) => {
+          const stock = groupStockTotals(state.buildings, group);
+          return (stock[goldKind.id] ?? 0) >= targetGold;
+        });
+
+        if (winners.length > 0) {
+          commit(
+            "game/SET_GAME_RESULT",
+            {
+              isGameOver: true,
+              winnerGroup: winners.length === 1 ? winners[0] : null,
+              isDraw: winners.length > 1,
+            },
+            { root: true },
+          );
+        }
+
+        return;
+      }
+
+      // Для уничтожения проверяем только юнитов.
+      // Для разгрома проверяем и юнитов, и здания.
+      const aliveGroups = new Set(
+        condition.type === "elimination"
+          ? state.units.map((unit) => unit.group)
+          : [
+              ...state.units.map((unit) => unit.group),
+              ...state.buildings.map((building) => building.group),
+            ],
+      );
+
+      const alive = state.activeGroups.filter((group) =>
+        aliveGroups.has(group),
+      );
 
       if (alive.length <= 1) {
         commit(

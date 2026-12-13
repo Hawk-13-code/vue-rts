@@ -9,9 +9,9 @@ import {
   TERRAIN_TYPES,
   MOVEMENT_TYPES,
   resourceTypeById,
-} from '@/config/game';
-import { clampMapTiles, getMapTiles } from '@/utils/worldConfig';
-import { terrainRows } from '@/utils/terrainGrid';
+} from "@/config/game";
+import { clampMapTiles, getMapTiles } from "@/utils/worldConfig";
+import { terrainRows } from "@/utils/terrainGrid";
 
 /**
  * Сценарии редактора и встроенные живут в одном формате:
@@ -20,7 +20,7 @@ import { terrainRows } from '@/utils/terrainGrid';
 export const SCENARIO_VERSION = 2;
 
 // Сценарии редактора хранятся в localStorage браузера
-const STORAGE_KEY = 'rts.scenarios.v1';
+const STORAGE_KEY = "rts.scenarios.v1";
 
 /**
  * Пустая карта: суша NxN без объектов.
@@ -33,7 +33,9 @@ export const emptyTerrain = (tiles) =>
  */
 export const terrainToChars = (terrain) =>
   terrain.map((row) =>
-    row.map((type) => TERRAIN_CHARS[type] ?? TERRAIN_CHARS[TERRAIN_TYPES.LAND]).join(''),
+    row
+      .map((type) => TERRAIN_CHARS[type] ?? TERRAIN_CHARS[TERRAIN_TYPES.LAND])
+      .join(""),
   );
 
 /**
@@ -45,7 +47,7 @@ export const charsToTerrain = (rows, tiles) => {
   rows.forEach((line, rowIndex) => {
     if (rowIndex >= tiles) return;
 
-    const chars = String(line ?? '');
+    const chars = String(line ?? "");
 
     for (let column = 0; column < tiles; column++) {
       const type = TERRAIN_BY_CHAR[chars[column]];
@@ -107,6 +109,17 @@ const normalizeGroups = (groups) => {
   });
 };
 
+const normalizeVictoryCondition = (condition) => {
+  const allowedTypes = ["elimination", "annihilation", "economy"];
+
+  return {
+    type: allowedTypes.includes(condition?.type)
+      ? condition.type
+      : "annihilation",
+    targetGold: Math.max(1, Math.round(Number(condition?.targetGold) || 1000)),
+  };
+};
+
 // Старый формат встроенных сценариев: [x, y, group, movementType, type]
 const TUPLE_MOVEMENT = MOVEMENT_TYPES.LAND;
 
@@ -143,7 +156,8 @@ const normalizeBuildings = (buildings) =>
       x: item.x,
       y: item.y,
       group: item.group ?? GROUP_LIST[0].id,
-      orientation: item.orientation === 'horizontal' ? 'horizontal' : 'vertical',
+      orientation:
+        item.orientation === "horizontal" ? "horizontal" : "vertical",
     }))
     .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
 
@@ -159,7 +173,7 @@ const terrainFromRaw = (rows, tiles) => {
 
   const chars = allArrays
     ? rows.map((row) => terrainToChars([row])[0])
-    : rows.map((row) => String(row ?? ''));
+    : rows.map((row) => String(row ?? ""));
 
   return charsToTerrain(chars, tiles);
 };
@@ -174,7 +188,7 @@ export const normalizeScenario = (raw) => {
 
   return {
     id: raw?.id ?? `custom_${Date.now()}`,
-    name: raw?.name || 'Без названия',
+    name: raw?.name || "Без названия",
     editor: Boolean(raw?.editor),
     tiles,
     groups: normalizeGroups(raw?.groups),
@@ -184,6 +198,7 @@ export const normalizeScenario = (raw) => {
     units: normalizeUnits(raw?.units),
     buildings: normalizeBuildings(raw?.buildings),
     resources: normalizeResources(raw?.resources),
+    victoryCondition: normalizeVictoryCondition(raw?.victoryCondition),
   };
 };
 
@@ -195,7 +210,7 @@ export const createEmptyScenario = ({ name, tiles, factions = 3 } = {}) => {
 
   return {
     id: `custom_${Date.now()}`,
-    name: (name ?? '').trim() || 'Новый сценарий',
+    name: (name ?? "").trim() || "Новый сценарий",
     version: SCENARIO_VERSION,
     editor: true,
     tiles: size,
@@ -204,9 +219,9 @@ export const createEmptyScenario = ({ name, tiles, factions = 3 } = {}) => {
     units: [],
     buildings: [],
     resources: [],
+    victoryCondition: normalizeVictoryCondition(),
   };
 };
-
 
 // Центр объекта в клетках -> координата сетки, по которой он снова встанет
 // на то же место (обратное к snapToGrid)
@@ -217,7 +232,7 @@ const tileOfCenter = (center, size) => center / GRID_STEP - size / 2;
  */
 export const scenarioFromMap = (state, meta = {}) => ({
   id: meta.id ?? `custom_${Date.now()}`,
-  name: (meta.name ?? '').trim() || 'Без названия',
+  name: (meta.name ?? "").trim() || "Без названия",
   version: SCENARIO_VERSION,
   editor: true,
   tiles: getMapTiles(),
@@ -251,7 +266,7 @@ export const scenarioFromMap = (state, meta = {}) => ({
     return {
       type: building.type,
       group: building.group,
-      orientation: horizontal ? 'horizontal' : 'vertical',
+      orientation: horizontal ? "horizontal" : "vertical",
       x: tileOfCenter(building.position.x, width),
       y: tileOfCenter(building.position.y, height),
     };
@@ -266,8 +281,8 @@ export const scenarioFromMap = (state, meta = {}) => ({
       y: tileOfCenter(item.position.y, height),
     };
   }),
+  victoryCondition: normalizeVictoryCondition(meta.victoryCondition),
 });
-
 
 /**
  * Сценарии редактора из localStorage.
@@ -275,7 +290,7 @@ export const scenarioFromMap = (state, meta = {}) => ({
 export const loadSavedScenarios = () => {
   try {
     const raw = JSON.parse(
-      globalThis.localStorage?.getItem(STORAGE_KEY) ?? '[]',
+      globalThis.localStorage?.getItem(STORAGE_KEY) ?? "[]",
     );
 
     return Array.isArray(raw) ? raw : [];
@@ -313,4 +328,3 @@ export const deleteSavedScenario = (id) => {
 
   return writeSavedScenarios(list);
 };
-
