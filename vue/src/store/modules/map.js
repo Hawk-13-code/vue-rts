@@ -74,6 +74,7 @@ const unit = (
 ) => ({
   id: nextUnitId++,
   position: { x: tileX * GRID_STEP, y: tileY * GRID_STEP },
+  direction: "s",
   target: null,
   path: [],
   pathIndex: 0,
@@ -574,6 +575,15 @@ const findSpawnPosition = (building, buildings, units) => {
   }
 
   return null;
+};
+
+const getDirection = (dx, dy) => {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const normalized = (angle + 360) % 360;
+
+  const directions = ["e", "se", "s", "sw", "w", "nw", "n", "ne"];
+
+  return directions[Math.round(normalized / 45) % 8];
 };
 
 export default {
@@ -1179,10 +1189,22 @@ export default {
 
     SET_POSITION: (state, { id, x, y }) => {
       const u = state.units.find((u) => u.id === id);
-      if (u) {
-        u.position.x = clamp(x);
-        u.position.y = clamp(y);
+      if (!u) return;
+
+      const nextX = clamp(x);
+      const nextY = clamp(y);
+
+      const dx = nextX - u.position.x;
+      const dy = nextY - u.position.y;
+
+      // Если юнит действительно переместился, обновляем направление.
+      // При остановке сохраняем последнее направление.
+      if (Math.hypot(dx, dy) > 0.001) {
+        u.direction = getDirection(dx, dy);
       }
+
+      u.position.x = nextX;
+      u.position.y = nextY;
     },
 
     SET_SCREEN: (state, { id, screen }) => {
