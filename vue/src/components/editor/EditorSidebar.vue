@@ -23,8 +23,48 @@
 
     <div class="editor-sidebar__section">
       <div class="editor-sidebar__title">Фракции и стартовые ресурсы</div>
+      <div class="editor-sidebar__section">
+        <div class="editor-sidebar__title">Условие победы</div>
 
-      <div v-for="group in groups" :key="group.id" class="editor-sidebar__group">
+        <label class="editor-sidebar__field">
+          <span class="editor-sidebar__resource-label"> Режим завершения </span>
+
+          <select
+            class="editor-sidebar__input"
+            :value="victoryCondition.type"
+            @change="setVictoryType($event.target.value)"
+          >
+            <option value="elimination">Уничтожение всех персонажей</option>
+            <option value="annihilation">
+              Уничтожение персонажей и зданий
+            </option>
+            <option value="economy">Накопление золота</option>
+          </select>
+        </label>
+
+        <label
+          v-if="victoryCondition.type === 'economy'"
+          class="editor-sidebar__field"
+        >
+          <span class="editor-sidebar__resource-label">
+            Необходимое количество золота
+          </span>
+
+          <input
+            class="editor-sidebar__number"
+            type="number"
+            min="1"
+            step="100"
+            :value="victoryCondition.targetGold"
+            @input="setTargetGold($event.target.value)"
+          />
+        </label>
+      </div>
+      <div
+        v-for="group in groups"
+        :key="group.id"
+        class="editor-sidebar__group"
+      >
         <div class="editor-sidebar__group-head">
           <input
             class="editor-sidebar__color"
@@ -64,7 +104,9 @@
         >
           Склады: {{ capacityOf(group).storages }} · вместимость
           {{ capacityOf(group).capacity }} · задано {{ groupTotal(group) }}
-          <span v-if="isOver(group)"> · излишек не влезет и будет отброшен</span>
+          <span v-if="isOver(group)">
+            · излишек не влезет и будет отброшен</span
+          >
         </div>
       </div>
     </div>
@@ -153,6 +195,28 @@ const setResource = (id, kind, value) =>
 
 const save = () => store.dispatch("editor/saveScenario");
 
+const victoryCondition = computed(
+  () =>
+    scenario.value?.victoryCondition ?? {
+      type: "annihilation",
+      targetGold: 1000,
+    },
+);
+
+const setVictoryType = (type) => {
+  store.dispatch("editor/setVictoryCondition", {
+    ...victoryCondition.value,
+    type,
+  });
+};
+
+const setTargetGold = (value) => {
+  store.dispatch("editor/setVictoryCondition", {
+    ...victoryCondition.value,
+    targetGold: Math.max(1, Math.round(Number(value) || 1)),
+  });
+};
+
 // Новая карта: снова показываем стартовый диалог
 const newMap = () => store.commit("editor/SET_SCENARIO", null);
 
@@ -160,7 +224,6 @@ const open = (id) => store.dispatch("editor/openSaved", id);
 
 const remove = (id) => store.dispatch("editor/removeSaved", id);
 </script>
-
 
 <style scoped lang="scss">
 .editor-sidebar {
@@ -252,7 +315,6 @@ const remove = (id) => store.dispatch("editor/removeSaved", id);
     cursor: pointer;
   }
 
-  
   &__resources {
     display: flex;
     flex-direction: column;
@@ -299,7 +361,6 @@ const remove = (id) => store.dispatch("editor/removeSaved", id);
       color: #e2a04a;
     }
   }
-
 
   &__actions {
     display: grid;
@@ -364,6 +425,10 @@ const remove = (id) => store.dispatch("editor/removeSaved", id);
       border-color: #7a4a4a;
     }
   }
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
 }
 </style>
-

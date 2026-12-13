@@ -70,6 +70,10 @@ export default {
     isGameOver: false,
     winnerGroup: null,
     isDraw: false,
+    victoryCondition: {
+      type: "annihilation",
+      targetGold: 1000,
+    },
   }),
   getters: {
     isUnitSelected: (state) => (id) => state.selectedUnitIds.includes(id),
@@ -249,6 +253,11 @@ export default {
       };
 
       state.isPaused = false;
+
+      state.victoryCondition = {
+        type: "annihilation",
+        targetGold: 1000,
+      };
     },
 
     SET_GAME_RESULT: (
@@ -258,6 +267,12 @@ export default {
       state.isGameOver = isGameOver;
       state.winnerGroup = winnerGroup;
       state.isDraw = isDraw;
+    },
+
+    SET_VICTORY_CONDITION: (state, condition) => {
+      state.victoryCondition = {
+        ...condition,
+      };
     },
   },
   actions: {

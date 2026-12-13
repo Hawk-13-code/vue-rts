@@ -138,7 +138,8 @@ export default {
     currentBuilding: (state) => {
       const definition = buildingDefinition(state.buildingType);
       const horizontal =
-        definition.type === "ship" && state.buildingOrientation === "horizontal";
+        definition.type === "ship" &&
+        state.buildingOrientation === "horizontal";
 
       return horizontal
         ? { ...definition, width: definition.height, height: definition.width }
@@ -180,8 +181,7 @@ export default {
         // Юнит ставится только на свою местность: иначе он не сдвинется с места
         const terrainOk =
           terrain === null ||
-          terrain ===
-            (needsWater ? TERRAIN_TYPES.WATER : TERRAIN_TYPES.LAND);
+          terrain === (needsWater ? TERRAIN_TYPES.WATER : TERRAIN_TYPES.LAND);
 
         return {
           x: position.x,
@@ -261,8 +261,18 @@ export default {
     SET_MESSAGE: (state, message) => {
       state.message = message;
     },
-  },
 
+    SET_VICTORY_CONDITION: (state, condition) => {
+      if (!state.scenario) return;
+
+      state.scenario = {
+        ...state.scenario,
+        victoryCondition: {
+          ...condition,
+        },
+      };
+    },
+  },
 
   actions: {
     refreshSaved: ({ commit }) => {
@@ -285,11 +295,18 @@ export default {
         id: scenario.id,
         name: scenario.name,
         tiles: scenario.tiles,
+        victoryCondition: scenario.victoryCondition,
       });
       commit("SET_FACTION", scenario.groups[0]?.id ?? GROUP_LIST[0].id);
       commit("SET_MESSAGE", "");
 
       return scenario;
+    },
+
+    setVictoryCondition: ({ commit, state }, condition) => {
+      if (!state.scenario) return;
+
+      commit("SET_VICTORY_CONDITION", condition);
     },
 
     // Новая карта: N секций на сторону и 2 или 3 фракции
@@ -324,6 +341,7 @@ export default {
         ...meta,
         name: scenario.name,
         tiles: scenario.tiles,
+        victoryCondition: scenario.victoryCondition,
       });
       dispatch("refreshSaved");
       commit("SET_MESSAGE", `Сохранено: ${scenario.name}`);
@@ -359,7 +377,6 @@ export default {
 
       commit("map/SET_GROUPS", groups, { root: true });
     },
-
 
     // Кисть местности: закрашивает всё, что кисть прошла с прошлого события
     paintTerrain: ({ state, rootState }, { world, type }) => {
@@ -455,4 +472,3 @@ export default {
     },
   },
 };
-

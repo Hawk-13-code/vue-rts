@@ -368,7 +368,9 @@ const separateUnits = (units, buildings) => {
 
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
-          const bucket = buckets.get(keyOf(column + dx, row + dy, a.movementType));
+          const bucket = buckets.get(
+            keyOf(column + dx, row + dy, a.movementType),
+          );
           if (!bucket) continue;
 
           bucket.forEach((b) => {
@@ -441,7 +443,8 @@ const gatherPhaseOf = (state, u) => {
 // рабочий ждёт на месте, пока место не освободится
 const findGatherDepot = (state, u) => {
   const depots = state.buildings.filter(
-    (b) => b.storage && b.group === u.group && storedTotal(b) < (b.capacity ?? 0),
+    (b) =>
+      b.storage && b.group === u.group && storedTotal(b) < (b.capacity ?? 0),
   );
 
   if (depots.length === 0) return null;
@@ -700,9 +703,7 @@ export default {
         carryAmount: gathererOnly
           ? units.reduce((sum, u) => sum + (u.carryAmount ?? 0), 0)
           : 0,
-        working: gathererOnly
-          ? units.filter((u) => u.gatherTarget).length
-          : 0,
+        working: gathererOnly ? units.filter((u) => u.gatherTarget).length : 0,
       };
     },
 
@@ -813,34 +814,32 @@ export default {
       });
     },
 
-    getGhost: (state, getters, rootState) => (
-      world,
-      type,
-      group = rootState.game.buildGroup,
-    ) => {
-      if (!world || !type) return null;
+    getGhost:
+      (state, getters, rootState) =>
+      (world, type, group = rootState.game.buildGroup) => {
+        if (!world || !type) return null;
 
-      const c = snapToGrid(world, type);
-      const { width, height } = getBuildingDimensions(type);
+        const c = snapToGrid(world, type);
+        const { width, height } = getBuildingDimensions(type);
 
-      const cost = buildCostOf(state, group, type);
-      const stock = groupStockTotals(state.buildings, group);
-      const missing = missingResources(stock, cost);
-      const affordable = Object.keys(missing).length === 0;
-      const placeable = getters.canPlace(world, type);
+        const cost = buildCostOf(state, group, type);
+        const stock = groupStockTotals(state.buildings, group);
+        const missing = missingResources(stock, cost);
+        const affordable = Object.keys(missing).length === 0;
+        const placeable = getters.canPlace(world, type);
 
-      return {
-        ...c,
-        width,
-        height,
-        // Призрак краснеет и от занятого места, и от нехватки ресурсов
-        valid: placeable && affordable,
-        placeable,
-        affordable,
-        missing,
-        missingLabel: costLabel(missing),
-      };
-    },
+        return {
+          ...c,
+          width,
+          height,
+          // Призрак краснеет и от занятого места, и от нехватки ресурсов
+          valid: placeable && affordable,
+          placeable,
+          affordable,
+          missing,
+          missingLabel: costLabel(missing),
+        };
+      },
 
     // Пул ресурсов группы: сумма запаса всех её складов
     getGroupStock: (state) => (group) =>
@@ -1072,7 +1071,10 @@ export default {
         if (!storage) return;
 
         Object.entries(take).forEach(([kind, amount]) => {
-          storage.stock[kind] = Math.max(0, (storage.stock[kind] ?? 0) - amount);
+          storage.stock[kind] = Math.max(
+            0,
+            (storage.stock[kind] ?? 0) - amount,
+          );
         });
       });
     },
@@ -1316,6 +1318,10 @@ export default {
         },
         { root: true },
       );
+
+      commit("game/SET_VICTORY_CONDITION", scenario.victoryCondition, {
+        root: true,
+      });
 
       // Размер карты и местность задаются до создания объектов:
       // от них зависят границы мира, сетка поиска пути и места спавна
@@ -1864,19 +1870,65 @@ export default {
 
     checkGameResult: ({ state, rootState, commit }) => {
       if (rootState.game.isGameOver) return;
-      // В редакторе карты пустая карта не считается концом игры
       if (rootState.game.mode === "editor") return;
 
-      // Карта, где изначально была одна фракция, не заканчивается сразу
-      if (state.activeGroups.length <= 1) return;
+      const condition = rootState.game.victoryCondition ?? {
+        type: "annihilation",
+        targetGold: 1000,
+      };
 
-      const aliveGroups = new Set([
-        ...state.units.map((unit) => unit.group),
-        ...state.buildings.map((building) => building.group),
-      ]);
+      // Экономический режим допускает победу даже при одной фракции.
+      // В остальных режимах одна фракция на карте не означает победу.
+      if (condition.type !== "economy" && state.activeGroups.length <= 1) {
+        return;
+      }
 
-      // Считаем только фракции, которые были на карте на старте
-      const alive = state.activeGroups.filter((group) => aliveGroups.has(group));
+      // Победа по накоплению золота.
+      if (condition.type === "economy") {
+        const goldKind = RESOURCE_KINDS.find(
+          (kind) =>
+            kind.id === "gold" ||
+            String(kind.label ?? "").toLowerCase() === "золото",
+        );
+
+        if (!goldKind || state.activeGroups.length === 0) return;
+
+        const targetGold = Math.max(1, Number(condition.targetGold) || 1000);
+
+        const winners = state.activeGroups.filter((group) => {
+          const stock = groupStockTotals(state.buildings, group);
+          return (stock[goldKind.id] ?? 0) >= targetGold;
+        });
+
+        if (winners.length > 0) {
+          commit(
+            "game/SET_GAME_RESULT",
+            {
+              isGameOver: true,
+              winnerGroup: winners.length === 1 ? winners[0] : null,
+              isDraw: winners.length > 1,
+            },
+            { root: true },
+          );
+        }
+
+        return;
+      }
+
+      // Для уничтожения проверяем только юнитов.
+      // Для разгрома проверяем и юнитов, и здания.
+      const aliveGroups = new Set(
+        condition.type === "elimination"
+          ? state.units.map((unit) => unit.group)
+          : [
+              ...state.units.map((unit) => unit.group),
+              ...state.buildings.map((building) => building.group),
+            ],
+      );
+
+      const alive = state.activeGroups.filter((group) =>
+        aliveGroups.has(group),
+      );
 
       if (alive.length <= 1) {
         commit(
