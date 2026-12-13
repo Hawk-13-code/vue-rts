@@ -556,8 +556,7 @@ const findSpawnPosition = (building, buildings, units) => {
     const y = building.position.y + dy;
 
     // Не выходим за границы карты.
-    if (Math.abs(x) > LIMIT || Math.abs(y) > LIMIT) continue;
-
+    if (Math.abs(x) > worldLimit() || Math.abs(y) > worldLimit()) continue;
     // Не создаём юнита внутри здания.
     if (collidesWithBuildings(x, y, UNIT_RADIUS, buildings)) continue;
 
