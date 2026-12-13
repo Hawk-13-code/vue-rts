@@ -585,6 +585,168 @@ const getDirection = (dx, dy) => {
   return directions[Math.round(normalized / 45) % 8];
 };
 
+const UNIT_VISION = 5;
+const GATHERER_VISION = 4;
+const BUILDING_VISION = 6;
+
+const getObjectGroupId = (object) => object.group;
+
+const isGatherer = (unit) => Boolean(unit.gatherer);
+
+const addVision = (visible, position, radiusCells, mapSize) => {
+  if (!position) return;
+
+  const centerX = Math.round(position.x / GRID_STEP);
+  const centerY = Math.round(position.y / GRID_STEP);
+  const radiusSquared = radiusCells * radiusCells;
+  const halfMap = mapSize / 2;
+
+  for (let dy = -radiusCells; dy <= radiusCells; dy++) {
+    for (let dx = -radiusCells; dx <= radiusCells; dx++) {
+      if (dx * dx + dy * dy > radiusSquared) continue;
+
+      const cellX = centerX + dx;
+      const cellY = centerY + dy;
+
+      const worldX = cellX * GRID_STEP;
+      const worldY = cellY * GRID_STEP;
+
+      // Не добавляем клетки, которые полностью лежат за пределами карты.
+      if (
+        worldX + GRID_STEP / 2 <= -halfMap ||
+        worldX - GRID_STEP / 2 >= halfMap ||
+        worldY + GRID_STEP / 2 <= -halfMap ||
+        worldY - GRID_STEP / 2 >= halfMap
+      ) {
+        continue;
+      }
+
+      visible[`${cellX}:${cellY}`] = true;
+    }
+  }
+};
+
+const calculateFog = (state) => {
+  const mapSize = getMapSize();
+  const fog = {};
+
+  for (const group of state.groups) {
+    const groupId = String(group.id);
+    const visible = {};
+
+    // Рассчитываем текущую видимость от всех своих юнитов.
+    for (const unit of state.units) {
+      if (String(getObjectGroupId(unit)) !== groupId) continue;
+
+      addVision(
+        visible,
+        unit.position,
+        isGatherer(unit) ? GATHERER_VISION : UNIT_VISION,
+        mapSize,
+      );
+    }
+
+    // Собственные здания тоже дают обзор.
+    for (const building of state.buildings) {
+      if (String(getObjectGroupId(building)) !== groupId) continue;
+
+      addVision(visible, building.position, BUILDING_VISION, mapSize);
+    }
+
+    const previousFog = state.fog?.[groupId] ?? {};
+
+    const discoveredBuildings = {
+      ...(previousFog.discoveredBuildings ?? {}),
+    };
+
+    const discoveredResources = {
+      ...(previousFog.discoveredResources ?? {}),
+    };
+
+    // Проверяем, какие ранее обнаруженные здания снова попали в обзор.
+    // Если здания больше нет, удаляем его из памяти.
+    for (const [id, remembered] of Object.entries(discoveredBuildings)) {
+      if (!isPositionVisible(visible, remembered.position)) continue;
+
+      const current = state.buildings.find(
+        (building) => String(building.id) === id,
+      );
+
+      if (!current) {
+        delete discoveredBuildings[id];
+      } else {
+        discoveredBuildings[id] = {
+          ...current,
+          position: { ...current.position },
+          stock: current.stock ? { ...current.stock } : undefined,
+        };
+      }
+    }
+
+    // То же самое для ресурсов.
+    for (const [id, remembered] of Object.entries(discoveredResources)) {
+      if (!isPositionVisible(visible, remembered.position)) continue;
+
+      const current = state.resources.find(
+        (resource) => String(resource.id) === id,
+      );
+
+      if (!current) {
+        delete discoveredResources[id];
+      } else {
+        discoveredResources[id] = {
+          ...current,
+          position: { ...current.position },
+        };
+      }
+    }
+
+    // Запоминаем здания, которые сейчас видны.
+    for (const building of state.buildings) {
+      if (!isPositionVisible(visible, building.position)) continue;
+
+      discoveredBuildings[String(building.id)] = {
+        ...building,
+        position: { ...building.position },
+        stock: building.stock ? { ...building.stock } : undefined,
+      };
+    }
+
+    // Запоминаем обнаруженные ресурсы.
+    for (const resource of state.resources) {
+      if (!isPositionVisible(visible, resource.position)) continue;
+
+      discoveredResources[String(resource.id)] = {
+        ...resource,
+        position: { ...resource.position },
+      };
+    }
+
+    const previousExplored = previousFog.explored ?? {};
+
+    fog[groupId] = {
+      visible,
+      explored: {
+        ...previousExplored,
+        ...visible,
+      },
+      discoveredBuildings,
+      discoveredResources,
+    };
+  }
+
+  return fog;
+};
+
+const isPositionVisible = (visible, position) => {
+  if (!position) return false;
+
+  const x = Math.round(position.x / GRID_STEP);
+  const y = Math.round(position.y / GRID_STEP);
+
+  return Boolean(visible?.[`${x}:${y}`]);
+};
+
 export default {
   namespaced: true,
 
@@ -615,6 +777,7 @@ export default {
     groups: GROUP_LIST.map((group) => ({ ...group, resources: {} })),
     // Фракции, у которых на старте были объекты: по ним считается победа
     activeGroups: [],
+    fog: {},
   }),
 
   getters: {
@@ -1304,6 +1467,11 @@ export default {
       state.units = [];
       state.buildings = [];
       state.resources = [];
+      state.fog = {};
+    },
+
+    SET_FOG(state, fog) {
+      state.fog = fog;
     },
   },
 
@@ -1323,7 +1491,9 @@ export default {
         });
       });
     },
-
+    updateFog: ({ state, commit }) => {
+      commit("SET_FOG", calculateFog(state));
+    },
     loadScenario: ({ state, commit, dispatch }, rawScenario) => {
       if (!rawScenario) return;
 
@@ -1415,7 +1585,7 @@ export default {
           ...state.buildings.map((item) => item.group),
         ]),
       ]);
-
+      dispatch("updateFog");
       dispatch("checkGameResult");
     },
 
@@ -1795,12 +1965,13 @@ export default {
 
       // Юниты не должны слипаться в одну точку — расталкиваем пересекающиеся пары
       separateUnits(state.units, collectObstacles(state));
+      dispatch("updateFog");
     },
 
     // Спавн юнита в казарме: тип выбирается в панели, оплата - из пула группы.
     // Порядок важен: место и ресурсы проверяются до списания,
     // поэтому неудачный спавн ничего не стоит
-    spawnUnit: ({ state, commit }, payload) => {
+    spawnUnit: ({ state, commit, dispatch }, payload) => {
       // Совместимость с прежним вызовом spawnUnit(buildingId)
       const { buildingId, unitType = UNIT_TYPES.SWORDSMAN.type } =
         typeof payload === "string" ? { buildingId: payload } : (payload ?? {});
@@ -1839,6 +2010,7 @@ export default {
         group: building.group,
         unitType: definition,
       });
+      dispatch("updateFog");
     },
 
     // Ручной приказ рабочим: отвезти на склад даже неполный груз.
@@ -1882,6 +2054,8 @@ export default {
 
       commit("SELF_DESTRUCT", existingIds);
       commit("REMOVE_DESTROYED");
+
+      dispatch("updateFog");
 
       // Сбрасываем выделение после удаления юнитов
       commit("game/SET_SELECTED", [], { root: true });

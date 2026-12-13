@@ -4,6 +4,7 @@
     <div class="game-world__ground" :style="groundStyle"></div>
 
     <TerrainLayer />
+    <FogOfWarLayer />
 
     <!-- Маршрут юнита: прерывистая линия до конца пути. Рисуется только пока маршрут есть -->
     <template v-for="route in unitRoutes" :key="'p' + route.id">
@@ -59,6 +60,7 @@ import {
 } from "@/config/game";
 import { useWorldSize } from "@/utils/worldConfig";
 import TerrainLayer from "./terrain/TerrainLayer.vue";
+import FogOfWarLayer from "./FogOfWar.vue";
 
 // Превью постановки из редактора карты: { x, y, width, height, valid }
 const props = defineProps({
@@ -70,6 +72,31 @@ const { mapSize } = useWorldSize();
 const units = computed(() => store.state.map.units);
 const buildings = computed(() => store.state.map.buildings);
 const resources = computed(() => store.state.map.resources);
+
+const activeFog = computed(() => {
+  const groupId = String(store.state.game.buildGroup ?? "group1");
+
+  return (
+    store.state.map.fog?.[groupId] ?? {
+      visible: {},
+      explored: {},
+      discoveredBuildings: {},
+      discoveredResources: {},
+    }
+  );
+});
+
+const isPositionVisible = (position) => {
+  if (!position) return false;
+
+  const x = Math.round(position.x / GRID_STEP);
+  const y = Math.round(position.y / GRID_STEP);
+
+  return Boolean(activeFog.value.visible[`${x}:${y}`]);
+};
+
+const isOwnObject = (object) =>
+  String(object.group) === String(store.state.game.buildGroup ?? "group1");
 
 const isGameOver = computed(() => store.state.game.isGameOver);
 const winnerGroup = computed(() => store.state.game.winnerGroup);
@@ -97,20 +124,69 @@ const toDrawable = (kind, object) => ({
 
 // Ресурсы, здания и юниты одним списком по глубине: спрайт дерева перекрывает
 // юнита за ним, а юнит перед деревом перекрывает дерево
-const drawables = computed(() =>
-  [
-    ...resources.value.map((item) => toDrawable('resource', item)),
-    ...buildings.value.map((item) => toDrawable('building', item)),
-    ...units.value.map((item) => toDrawable('unit', item)),
-  ].sort((a, b) => a.depth - b.depth),
-);
+const drawables = computed(() => {
+  const visibleBuildings = [];
+  const visibleResources = [];
+
+  // Свои здания всегда видны.
+  // Вражеские здания видны сейчас либо остаются в памяти.
+  for (const building of buildings.value) {
+    if (isOwnObject(building) || isPositionVisible(building.position)) {
+      visibleBuildings.push(building);
+    }
+  }
+
+  // Добавляем снимки ранее обнаруженных зданий,
+  // если они сейчас находятся вне обзора.
+  for (const remembered of Object.values(
+    activeFog.value.discoveredBuildings ?? {},
+  )) {
+    if (isOwnObject(remembered)) continue;
+    if (isPositionVisible(remembered.position)) continue;
+
+    visibleBuildings.push(remembered);
+  }
+
+  // Ресурсы, попавшие в текущий обзор, отображаются
+  // с актуальным состоянием.
+  for (const resource of resources.value) {
+    if (isPositionVisible(resource.position)) {
+      visibleResources.push(resource);
+    }
+  }
+
+  // Ранее обнаруженные ресурсы остаются на карте
+  // в том состоянии, в котором их запомнили.
+  for (const remembered of Object.values(
+    activeFog.value.discoveredResources ?? {},
+  )) {
+    if (isPositionVisible(remembered.position)) continue;
+
+    visibleResources.push(remembered);
+  }
+
+  // Свои юниты всегда видны, вражеские только в текущем обзоре.
+  const visibleUnits = units.value.filter(
+    (unit) => isOwnObject(unit) || isPositionVisible(unit.position),
+  );
+
+  return [
+    ...visibleResources.map((item) => toDrawable("resource", item)),
+    ...visibleBuildings.map((item) => toDrawable("building", item)),
+    ...visibleUnits.map((item) => toDrawable("unit", item)),
+  ].sort((a, b) => a.depth - b.depth);
+});
 
 // Оставшийся маршрут каждого юнита в виде отрезков для отрисовки.
 const unitRoutes = computed(() => {
   const getPathSegments = store.getters["map/getPathSegments"];
 
   return units.value
-    .filter((unit) => unit.target || (unit.path && unit.path.length > 0))
+    .filter(
+      (unit) =>
+        (isOwnObject(unit) || isPositionVisible(unit.position)) &&
+        (unit.target || (unit.path && unit.path.length > 0)),
+    )
     .map((unit) => ({ id: unit.id, segments: getPathSegments(unit) }))
     .filter((route) => route.segments.length > 0);
 });

@@ -24,10 +24,7 @@ const findTargetAtPosition = (world, units, buildings, resources) => {
   const CLICK_PADDING = 3;
 
   const unit = units.find((u) => {
-    const distance = Math.hypot(
-      u.position.x - world.x,
-      u.position.y - world.y,
-    );
+    const distance = Math.hypot(u.position.x - world.x, u.position.y - world.y);
 
     return distance <= UNIT_RADIUS + CLICK_PADDING;
   });
@@ -228,6 +225,7 @@ export default {
             },
             { root: true },
           );
+          dispatch("map/updateFog", null, { root: true });
         }
 
         if (event.type === EVENT_TYPE.SPAWN_UNIT) {
@@ -428,8 +426,7 @@ export default {
       if (targetObject) {
         const compatibleUnits = rootState.map.units.filter(
           (unit) =>
-            unitIds.includes(unit.id) &&
-            canAttackTarget(unit, targetObject),
+            unitIds.includes(unit.id) && canAttackTarget(unit, targetObject),
         );
 
         if (compatibleUnits.length > 0) {

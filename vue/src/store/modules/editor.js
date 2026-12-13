@@ -432,7 +432,7 @@ export default {
           },
           { root: true },
         );
-
+        dispatch("map/updateFog", null, { root: true });
         return;
       }
 
