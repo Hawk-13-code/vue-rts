@@ -4,6 +4,7 @@ import {
   GROUP_LIST,
   GRID_STEP,
   RESOURCE_KINDS,
+  MARKET_DEFINITION,
   TERRAIN_BY_CHAR,
   TERRAIN_CHARS,
   TERRAIN_TYPES,
@@ -201,6 +202,11 @@ const normalizeResources = (resources) =>
     .map((item) => ({ type: item.type, x: item.x, y: item.y }))
     .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
 
+const normalizeMarkets = (markets) =>
+  (Array.isArray(markets) ? markets : [])
+    .map((item) => ({ x: Number(item?.x), y: Number(item?.y) }))
+    .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
+
 // Местность сценария может быть и символами, и рядами типов
 const terrainFromRaw = (rows, tiles) => {
   const allArrays = rows.every((row) => Array.isArray(row));
@@ -234,6 +240,7 @@ export const normalizeScenario = (raw) => {
     units: normalizeUnits(raw?.units),
     buildings: normalizeBuildings(raw?.buildings),
     resources: normalizeResources(raw?.resources),
+    markets: normalizeMarkets(raw?.markets),
     victoryCondition: normalizeVictoryCondition(raw?.victoryCondition),
   };
 };
@@ -257,6 +264,7 @@ export const createEmptyScenario = ({ name, tiles, factions = 3 } = {}) => {
     units: [],
     buildings: [],
     resources: [],
+    markets: [],
     victoryCondition: normalizeVictoryCondition(),
   };
 };
@@ -320,6 +328,10 @@ export const scenarioFromMap = (state, meta = {}) => ({
       y: tileOfCenter(item.position.y, height),
     };
   }),
+  markets: state.markets.map((item) => ({
+    x: tileOfCenter(item.position.x, MARKET_DEFINITION.size),
+    y: tileOfCenter(item.position.y, MARKET_DEFINITION.size),
+  })),
   victoryCondition: normalizeVictoryCondition(meta.victoryCondition),
 });
 

@@ -179,6 +179,14 @@ export const RESOURCE_KINDS = [
   { id: "gold", label: "Золото", color: "#d9b23c" },
 ];
 
+// Нейтральная рыночная лавка не принадлежит ни одной нации.
+export const MARKET_DEFINITION = {
+  type: "market",
+  label: "Рынок",
+  size: 2,
+  terrain: TERRAIN_TYPES.LAND,
+};
+
 // Объекты с ресурсами на карте: лес, камень, руда, золото.
 // amount - сколько единиц ресурса можно добыть из объекта,
 // size - сторона в клетках сетки, yields - какой ресурс попадает на склад.
@@ -247,6 +255,7 @@ export const EVENT_TYPE = {
   SELECT_RESOURCE: "SELECT_RESOURCE",
   SPAWN_UNIT: "SPAWN_UNIT",
   GATHER_RESOURCE: "GATHER_RESOURCE",
+  MARKET_TARGET: "MARKET_TARGET",
 };
 
 // Слои отрисовки

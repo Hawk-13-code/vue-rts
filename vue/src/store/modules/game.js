@@ -38,6 +38,8 @@ export default {
     selectedBuildingId: null,
     // Выбранный объект с ресурсами (клик по лесу, камню, руде или золоту)
     selectedResourceId: null,
+    activeMarketId: null,
+    activeMarketGroupId: null,
     // Зажатые клавиши камеры
     keys: {
       w: false,
@@ -186,6 +188,16 @@ export default {
       state.pendingScenario = scenario;
     },
 
+    OPEN_MARKET: (state, { marketId, groupId }) => {
+      state.activeMarketId = marketId;
+      state.activeMarketGroupId = groupId;
+    },
+
+    CLOSE_MARKET: (state) => {
+      state.activeMarketId = null;
+      state.activeMarketGroupId = null;
+    },
+
     SET_KEY: (state, { key, pressed }) => {
       if (key in state.keys) state.keys[key] = pressed;
     },
@@ -225,6 +237,8 @@ export default {
       state.selectedUnitIds = [];
       state.selectedBuildingId = null;
       state.selectedResourceId = null;
+      state.activeMarketId = null;
+      state.activeMarketGroupId = null;
       state.focusedUnitId = null;
 
       state.buildType = null;

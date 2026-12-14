@@ -136,6 +136,7 @@ import { computed } from "vue";
 import { useStore } from "vuex";
 import {
   BUILDING_TYPES,
+  MARKET_DEFINITION,
   MOVEMENT_TYPES,
   RESOURCE_TYPES,
   TERRAIN_COLORS,
@@ -159,7 +160,7 @@ const MOVEMENT_OPTIONS = [
 
 const units = Object.values(UNIT_TYPES);
 const buildings = BUILDING_TYPES;
-const resources = RESOURCE_TYPES;
+const resources = [...RESOURCE_TYPES, MARKET_DEFINITION];
 
 const tool = computed(() => store.state.editor.tool);
 const terrainType = computed(() => store.state.editor.terrainType);
