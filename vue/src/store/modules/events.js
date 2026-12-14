@@ -59,11 +59,11 @@ const findTargetAtPosition = (world, units, buildings, resources) => {
   return null;
 };
 
-const canAttackTarget = (unit, target) => {
+const canAttackTarget = (unit, target, relation) => {
   // Объекты с ресурсами не атакуются: на них работают рабочие
   if (target.targetType === "resource") return false;
 
-  if (unit.group === target.group) return false;
+  if (unit.group === target.group || relation !== "enemy") return false;
 
   const targetMovementType =
     target.targetType === "unit"
@@ -426,7 +426,12 @@ export default {
       if (targetObject) {
         const compatibleUnits = rootState.map.units.filter(
           (unit) =>
-            unitIds.includes(unit.id) && canAttackTarget(unit, targetObject),
+            unitIds.includes(unit.id) &&
+            canAttackTarget(
+              unit,
+              targetObject,
+              rootGetters["map/getRelation"](unit.group, targetObject.group),
+            ),
         );
 
         if (compatibleUnits.length > 0) {

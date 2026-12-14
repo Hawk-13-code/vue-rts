@@ -43,7 +43,7 @@ const START_STOCK = { wood: 200, stone: 120, ore: 60, gold: 20 };
 export const SCENARIOS = [
   {
     id: "three_factions",
-    name: "Столкновение трёх групп",
+    name: "Столкновение трёх наций",
     tiles: 30,
     terrain: LAKE_TERRAIN,
     groups: [

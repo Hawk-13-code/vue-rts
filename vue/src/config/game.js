@@ -49,14 +49,14 @@ export const GATHER_RANGE = ATTACK_RANGE;
 export const UNIT_SPEED = 150;
 export const EDGE_PADDING = 8;
 
-// Палитра фракций: редактор карт выбирает из неё 2-5 фракций,
-// подписи и цвета редактируются уже в самой карте
+// Палитра наций: редактор карт выбирает от двух до пяти наций,
+// подписи и цвета редактируются уже в самой карте.
 export const GROUP_LIST = [
-  { id: "group1", label: "Группа 1", color: "#e0e0e0" },
-  { id: "group2", label: "Группа 2", color: "#c0635a" },
-  { id: "group3", label: "Группа 3", color: "#5a8ec0" },
-  { id: "group4", label: "Группа 4", color: "#a87fc0" },
-  { id: "group5", label: "Группа 5", color: "#e0913f" },
+  { id: "group1", label: "Белый Дозор", color: "#e0e0e0" },
+  { id: "group2", label: "Багровый Легион", color: "#c0635a" },
+  { id: "group3", label: "Лазурный Союз", color: "#5a8ec0" },
+  { id: "group4", label: "Аметистовый Орден", color: "#a87fc0" },
+  { id: "group5", label: "Янтарное Княжество", color: "#e0913f" },
 ];
 
 // Безопасный доступ к группе: неизвестный id даёт нейтральный вид

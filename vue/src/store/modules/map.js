@@ -18,7 +18,7 @@ import { getMapSize, setMapTiles } from "@/utils/worldConfig";
 import { fillTerrain } from "@/utils/terrainGrid";
 import { getTerrainAt } from "@/utils/terrain";
 import { buildPath, buildAttackPath, ATTACK_SLOTS } from "@/utils/pathfinding";
-import { normalizeScenario } from "@/utils/scenario";
+import { defaultRelations, normalizeScenario } from "@/utils/scenario";
 import {
   emptyStock,
   groupStockTotals,
@@ -775,6 +775,7 @@ export default {
     // Фракции текущего сценария: id, подпись, цвет и стартовые ресурсы.
     // До загрузки сценария это стандартный набор из конфигурации
     groups: GROUP_LIST.map((group) => ({ ...group, resources: {} })),
+    relations: defaultRelations(GROUP_LIST),
     // Фракции, у которых на старте были объекты: по ним считается победа
     activeGroups: [],
     fog: {},
@@ -786,6 +787,17 @@ export default {
     getResources: (state) => state.resources,
     // Фракции сценария: ими пользуются панели и цвета юнитов
     getGroups: (state) => state.groups,
+    getRelations: (state) => state.relations,
+    getRelation: (state) => (firstId, secondId) =>
+      firstId === secondId
+        ? "ally"
+        : state.relations?.[firstId]?.[secondId] ?? "enemy",
+    getNationStrength: (state) => (groupId) =>
+      state.units.reduce(
+        (total, unit) =>
+          unit.group === groupId && unit.hp > 0 ? total + unit.strength : total,
+        0,
+      ),
     groupInfo: (state) => (id) =>
       state.groups.find((group) => group.id === id) || GROUP_LIST[0],
     getResourceById: (state) => (id) =>
@@ -799,7 +811,7 @@ export default {
       const units = state.units.filter((u) => unitIds.includes(u.id));
       if (units.length === 0) return [];
       return units.map((u) => [
-        { label: "Группа", value: groupLabelOf(state.groups, u.group) },
+        { label: "Нация", value: groupLabelOf(state.groups, u.group) },
         { label: "Тип", value: u.label },
         { label: "Здоровье", value: `${u.hp} / ${u.maxHp}` },
         { label: "Сила", value: u.strength },
@@ -859,7 +871,7 @@ export default {
         ),
         groups: groupUnits(
           (u) => u.group,
-          (u) => groupById(u.group).label,
+          (u) => groupLabelOf(state.groups, u.group),
         ),
         totalHp: units.reduce((sum, u) => sum + u.hp, 0),
         totalMaxHp: units.reduce((sum, u) => sum + u.maxHp, 0),
@@ -884,7 +896,7 @@ export default {
       if (!b) return null;
 
       const rows = [
-        { label: "Группа", value: groupLabelOf(state.groups, b.group) },
+        { label: "Нация", value: groupLabelOf(state.groups, b.group) },
         { label: "Здоровье", value: `${b.hp} / ${b.maxHp}` },
       ];
 
@@ -1436,6 +1448,43 @@ export default {
       state.groups = groups;
     },
 
+    SET_RELATIONS: (state, relations) => {
+      state.relations = relations;
+    },
+
+    SET_RELATION: (state, { firstId, secondId, relation }) => {
+      state.relations = {
+        ...state.relations,
+        [firstId]: { ...state.relations[firstId], [secondId]: relation },
+        [secondId]: { ...state.relations[secondId], [firstId]: relation },
+      };
+
+      if (relation !== "ally") return;
+
+      state.units.forEach((unit) => {
+        const target = unit.attackTarget
+          ? unit.attackTarget.type === "unit"
+            ? state.units.find((item) => item.id === unit.attackTarget.id)
+            : state.buildings.find((item) => item.id === unit.attackTarget.id)
+          : null;
+        const pairMatches =
+          target &&
+          ((unit.group === firstId && target.group === secondId) ||
+            (unit.group === secondId && target.group === firstId));
+
+        if (!pairMatches) return;
+
+        unit.attackTarget = null;
+        unit.attackTimer = 0;
+        unit.attackSlot = null;
+        unit.repathTimer = 0;
+        unit.target = null;
+        unit.path = [];
+        unit.pathIndex = 0;
+        unit.targetQueue = [];
+      });
+    },
+
     // Фракции, которые реально есть на карте: по ним считается победа
     SET_ACTIVE_GROUPS: (state, groups) => {
       state.activeGroups = groups;
@@ -1521,6 +1570,7 @@ export default {
 
       commit("CLEAR_MAP");
       commit("SET_GROUPS", scenario.groups);
+      commit("SET_RELATIONS", scenario.relations);
 
       // Создаём юнитов с новыми ID.
       scenario.units.forEach(({ x, y, group, movementType, type }) => {
@@ -1587,6 +1637,136 @@ export default {
       ]);
       dispatch("updateFog");
       dispatch("checkGameResult");
+    },
+
+    proposeAlliance: ({ state, rootState, commit }, { from, to }) => {
+      if (from === to || rootState.game.buildGroup !== from) return null;
+      if (!state.groups.some((group) => group.id === from)) return null;
+      if (!state.groups.some((group) => group.id === to)) return null;
+      if (state.relations?.[from]?.[to] === "ally") return null;
+
+      const powerOf = (groupId) =>
+        state.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+
+      const senderPower = powerOf(from);
+      const receiverPower = powerOf(to);
+
+      if (receiverPower < senderPower) {
+        commit("SET_RELATION", {
+          firstId: from,
+          secondId: to,
+          relation: "ally",
+        });
+        commit(
+          "game/ADD_ALLIANCE_NOTIFICATION",
+          { strongerId: from, weakerId: to },
+          { root: true },
+        );
+        commit(
+          "game/REMOVE_ALLIANCE_PROPOSALS_BETWEEN",
+          { firstId: from, secondId: to },
+          { root: true },
+        );
+
+        return { automatic: true };
+      }
+
+      commit(
+        "game/ADD_ALLIANCE_PROPOSAL",
+        { from, to },
+        { root: true },
+      );
+
+      return { pending: true };
+    },
+
+    respondToAlliance: ({ rootState, commit }, { from, to, accept }) => {
+      const hasProposal = rootState.game.pendingAllianceProposals.some(
+        (proposal) => proposal.from === from && proposal.to === to,
+      );
+
+      if (rootState.game.buildGroup !== to || !hasProposal) return false;
+
+      const strengthOf = (groupId) =>
+        rootState.map.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+      const senderPower = strengthOf(from);
+      const receiverPower = strengthOf(to);
+      const mustAccept = receiverPower < senderPower;
+
+      if (accept || mustAccept) {
+        commit("SET_RELATION", {
+          firstId: from,
+          secondId: to,
+          relation: "ally",
+        });
+
+        if (senderPower > receiverPower) {
+          commit(
+            "game/ADD_ALLIANCE_NOTIFICATION",
+            { strongerId: from, weakerId: to },
+            { root: true },
+          );
+        } else if (receiverPower > senderPower) {
+          commit(
+            "game/ADD_ALLIANCE_NOTIFICATION",
+            { strongerId: to, weakerId: from },
+            { root: true },
+          );
+        }
+      }
+
+      commit(
+        "game/REMOVE_ALLIANCE_PROPOSAL",
+        { from, to },
+        { root: true },
+      );
+
+      return Boolean(accept || mustAccept);
+    },
+
+    declareRivalry: ({ state, rootState, commit }, { from, to }) => {
+      if (from === to || rootState.game.buildGroup !== from) return false;
+
+      const getPower = (groupId) =>
+        state.units.reduce(
+          (total, unit) =>
+            unit.group === groupId && unit.hp > 0
+              ? total + unit.strength
+              : total,
+          0,
+        );
+
+      if (getPower(from) < getPower(to)) return false;
+
+      commit("SET_RELATION", {
+        firstId: from,
+        secondId: to,
+        relation: "enemy",
+      });
+      commit(
+        "game/REMOVE_ALLIANCE_PROPOSALS_BETWEEN",
+        { firstId: from, secondId: to },
+        { root: true },
+      );
+      commit(
+        "game/REMOVE_ALLIANCE_NOTIFICATIONS_BETWEEN",
+        { firstId: from, secondId: to },
+        { root: true },
+      );
+
+      return true;
     },
 
     moveUnits: ({ state, commit, rootState, dispatch }, dt) => {
@@ -1760,6 +1940,21 @@ export default {
 
         if (u.attackTarget) {
           const target = getAttackTarget(u);
+
+          if (
+            target &&
+            state.relations?.[u.group]?.[target.group] !== "enemy"
+          ) {
+            u.attackTarget = null;
+            u.attackTimer = 0;
+            u.attackSlot = null;
+            u.repathTimer = 0;
+            u.target = null;
+            u.path = [];
+            u.pathIndex = 0;
+            u.targetQueue = [];
+            return;
+          }
 
           if (!target || target.hp <= 0) {
             u.attackTarget = null;

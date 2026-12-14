@@ -67,7 +67,7 @@ const emptyResources = () =>
   }, {});
 
 /**
- * Стандартные фракции: подписи и цвета берём из конфигурации групп.
+ * Стандартные нации: подписи и цвета берём из конфигурации.
  * Сколько запрошено, но не меньше двух и не больше числа заготовок.
  */
 export const defaultGroups = (count = 3) => {
@@ -79,6 +79,40 @@ export const defaultGroups = (count = 3) => {
     color: group.color,
     resources: emptyResources(),
   }));
+};
+
+/** По умолчанию каждая отдельная нация враждует со всеми остальными. */
+export const defaultRelations = (groups = []) => {
+  const relations = {};
+
+  groups.forEach((group) => {
+    relations[group.id] = {};
+
+    groups.forEach((other) => {
+      if (group.id !== other.id) relations[group.id][other.id] = "enemy";
+    });
+  });
+
+  return relations;
+};
+
+/** Нормализует отношения и зеркально синхронизирует каждую пару наций. */
+export const normalizeRelations = (rawRelations, groups) => {
+  const relations = defaultRelations(groups);
+
+  groups.forEach((group, index) => {
+    groups.slice(index + 1).forEach((other) => {
+      const value =
+        rawRelations?.[group.id]?.[other.id] ??
+        rawRelations?.[other.id]?.[group.id];
+      const relation = value === "ally" ? "ally" : "enemy";
+
+      relations[group.id][other.id] = relation;
+      relations[other.id][group.id] = relation;
+    });
+  });
+
+  return relations;
 };
 
 const normalizeGroupResources = (resources) =>
@@ -185,13 +219,15 @@ const terrainFromRaw = (rows, tiles) => {
 export const normalizeScenario = (raw) => {
   const tiles = clampMapTiles(raw?.tiles ?? DEFAULT_MAP_TILES);
   const storedTerrain = Array.isArray(raw?.terrain) ? raw.terrain : null;
+  const groups = normalizeGroups(raw?.groups);
 
   return {
     id: raw?.id ?? `custom_${Date.now()}`,
     name: raw?.name || "Без названия",
     editor: Boolean(raw?.editor),
     tiles,
-    groups: normalizeGroups(raw?.groups),
+    groups,
+    relations: normalizeRelations(raw?.relations, groups),
     terrain: storedTerrain
       ? terrainFromRaw(storedTerrain, tiles)
       : emptyTerrain(tiles),
@@ -203,10 +239,11 @@ export const normalizeScenario = (raw) => {
 };
 
 /**
- * Новая пустая карта от редактора: NxN секций суши и нужное число фракций.
+ * Новая пустая карта от редактора: NxN секций суши и нужное число наций.
  */
 export const createEmptyScenario = ({ name, tiles, factions = 3 } = {}) => {
   const size = clampMapTiles(tiles ?? DEFAULT_MAP_TILES);
+  const groups = defaultGroups(factions);
 
   return {
     id: `custom_${Date.now()}`,
@@ -214,7 +251,8 @@ export const createEmptyScenario = ({ name, tiles, factions = 3 } = {}) => {
     version: SCENARIO_VERSION,
     editor: true,
     tiles: size,
-    groups: defaultGroups(factions),
+    groups,
+    relations: defaultRelations(groups),
     terrain: terrainToChars(emptyTerrain(size)),
     units: [],
     buildings: [],
@@ -242,6 +280,7 @@ export const scenarioFromMap = (state, meta = {}) => ({
     color: group.color,
     resources: normalizeGroupResources(group.resources),
   })),
+  relations: normalizeRelations(state.relations, state.groups),
   terrain: terrainToChars(terrainRows()),
   units: state.units.map((unit) => ({
     type: unit.type,

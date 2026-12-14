@@ -31,7 +31,7 @@
   <Teleport to="body">
     <div v-if="isGameOver" class="game-result-overlay">
       <div class="game-result-overlay__panel">
-        <h2 v-if="!isDraw">Победила группа: {{ winnerGroup }}</h2>
+        <h2 v-if="!isDraw">Победила нация: {{ winnerNation }}</h2>
         <h2 v-else>Ничья!</h2>
 
         <p>Матч завершён</p>
@@ -100,6 +100,11 @@ const isOwnObject = (object) =>
 
 const isGameOver = computed(() => store.state.game.isGameOver);
 const winnerGroup = computed(() => store.state.game.winnerGroup);
+const winnerNation = computed(() => {
+  if (!winnerGroup.value) return "";
+
+  return store.getters["map/groupInfo"](winnerGroup.value)?.label ?? winnerGroup.value;
+});
 const isDraw = computed(() => store.state.game.isDraw);
 
 const emit = defineEmits(["back-to-menu"]);

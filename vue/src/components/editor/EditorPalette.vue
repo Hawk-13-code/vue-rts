@@ -23,7 +23,7 @@
     </div>
 
     <div class="editor-palette__section">
-      <div class="editor-palette__title">Фракция</div>
+      <div class="editor-palette__title">Нация</div>
       <div class="editor-palette__row">
         <button
           v-for="group in groups"
